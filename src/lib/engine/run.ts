@@ -16,8 +16,9 @@ import { parseAndFilter, type FetchedSource } from "./parse";
 import { buildPrompt, parseEditionWithMemory } from "./prompt";
 import { canSendToList, sendBrevoCampaign, sendEmail, sendSlack, withUnsubscribeLink } from "./send";
 import type { RunOutcome, SourceFetchTarget, SubscriptionConfig } from "./types";
+import { verifyFlows } from "./verify";
 
-/** Au-delà, l'editorial (plus long à générer) risque le timeout par défaut. */
+/** Au-delà, l'editorial et le brief (plus longs à générer) risquent le timeout par défaut. */
 const EDITORIAL_TIMEOUT_MS = 240000;
 
 /** Marge de sortie pour le champ `memory_update` (400 caractères demandés). */
@@ -198,7 +199,7 @@ export async function runSubscription(
   try {
     generated = await generateDigestText(credentials, system, user, {
       maxTokens: template.maxOutputTokens(specCtx) + MEMORY_OUTPUT_TOKENS,
-      timeoutMs: design.template === "editorial" ? EDITORIAL_TIMEOUT_MS : undefined,
+      timeoutMs: design.template === "editorial" || design.template === "brief" ? EDITORIAL_TIMEOUT_MS : undefined,
     });
   } catch (e) {
     return fail(e instanceof Error ? e.message : "appel du modèle en échec");
@@ -211,6 +212,10 @@ export async function runSubscription(
   } catch (e) {
     return fail(e instanceof Error ? e.message : "réponse du modèle invalide");
   }
+
+  // Les flux d'argent (brief) ne gardent que ceux appuyés sur un article
+  // récupéré, avec leurs montants vérifiés contre lui. Sans flux : sans effet.
+  verifyFlows(edition, articles);
 
   await enrichImages(edition, articles, design);
 
