@@ -180,6 +180,17 @@ describe("briefTemplate.outputSpec", () => {
     expect(spec).toContain("150 a 250 mots");
     expect(spec).not.toContain(String.fromCharCode(0x2014));
   });
+
+  it("garde l'étage « En 1 minute » court et pousse à recenser tous les flux", () => {
+    const spec = briefTemplate.outputSpec(ctx());
+    // Trois brèves, et des accroches qui disent le fait sans reprendre le pari.
+    expect(spec).toContain("signal contient EXACTEMENT 3 items");
+    expect(spec).toContain("25 mots au maximum");
+    expect(spec).toContain("ne reprends jamais le takeaway");
+    // Le premier dry-run réel n'avait produit qu'un flux sur une édition qui en contenait quatre.
+    expect(spec).toContain("TOUTES les relations acheteur vers fournisseur");
+    expect(spec).toContain("2 a 6 mots");
+  });
 });
 
 describe("splitFirstSentence", () => {

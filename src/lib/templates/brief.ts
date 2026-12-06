@@ -18,7 +18,6 @@ import { parseMagnitude } from "./numbers";
 import {
   NUMBER_RULES,
   RADAR_COUNT_RULE,
-  SIGNAL_COUNT_RULE,
   EM_DASH,
   cleanTitle,
   commonSectionRules,
@@ -169,10 +168,11 @@ function outputSpec(ctx: SpecContext): string {
 
   const rules: string[] = commonSectionRules(active, ctx.language);
   if (has("radar")) rules.push(RADAR_COUNT_RULE);
-  if (has("signal")) rules.push(SIGNAL_COUNT_RULE);
+  // Trois brèves seulement : chacune ajoute une ligne à l'étage « En 1 minute », qui doit rester court.
+  if (has("signal")) rules.push("signal contient EXACTEMENT 3 items courts.");
   if (has("radar") || has("signal") || has("deep_dive")) {
     rules.push(
-      "oneliner est UNE seule phrase reprise de l'item lui-meme (son resume, son takeaway ou sa premiere partie), jamais une phrase nouvelle : c'est la ligne de l'etage « En 1 minute »."
+      "oneliner est UNE seule phrase de 25 mots au maximum, reprise du resume de l'item ou de sa premiere partie, jamais une phrase nouvelle : c'est la ligne de l'etage « En 1 minute ». Elle dit le fait, pas l'analyse : ne reprends jamais le takeaway ni un pari (« Mon pari », « Je pense que »)."
     );
     rules.push(
       "stage vaut exactement announced (annonce, intention, enveloppe non attribuee), prototype (prototype ou experimentation financee), contract (contrat ou accord-cadre signe) ou production (production ou deploiement en serie). En cas de doute, choisis le stade le moins avance. stage_note nuance ce stade en quelques mots."
@@ -189,10 +189,10 @@ function outputSpec(ctx: SpecContext): string {
   if (has("number")) rules.push(...NUMBER_RULES);
   if (has("flows")) {
     rules.push(
-      "flows contient 0 a 6 flux, UNIQUEMENT des mouvements d'argent ou de commande reellement decrits dans les articles fournis (un acheteur qui paie, finance ou commande). Aucun flux decrit : tableau vide []. N'invente jamais un acheteur, un fournisseur ni un montant."
+      "flows recense TOUTES les relations acheteur vers fournisseur decrites dans les articles de l'edition (radar, deep_dive, signal, number) : contrat, accord-cadre, commande, prototype finance, enveloppe publique, levee de fonds aupres d'investisseurs. Vise 3 a 6 flux quand l'edition en contient autant ; tableau vide [] seulement si aucun article ne decrit qui paie qui. Le stade dit ou en est l'argent (une enveloppe non attribuee reste announced). N'invente jamais un acheteur, un fournisseur ni un montant."
     );
     rules.push(
-      "flows[].amount est copie tel quel de l'article quand il y figure, sinon omets la cle. flows[].url est l'URL EXACTE de l'article qui decrit le flux. flows[].suppliers contient 1 a 4 entrees ; si l'article ne nomme aucun fournisseur, une seule entree qui le dit (ex. « fournisseurs non cites »)."
+      "flows[].nature tient en 2 a 6 mots (ex. « prototypes logiciels », « tenues et plaques »), sans parenthese explicative. flows[].amount est copie tel quel de l'article quand il y figure, sinon omets la cle. flows[].url est l'URL EXACTE de l'article qui decrit le flux. flows[].suppliers contient 1 a 4 entrees ; si l'article ne nomme aucun fournisseur, une seule entree qui le dit (ex. « fournisseurs non cites »)."
     );
     rules.push(
       "flows[].compare est facultatif : 1 a 3 reperes chiffres, seulement s'ils aident a saisir l'ordre de grandeur (le premier est le flux lui-meme). N'ecris jamais amount_verified ni verified : le code les calcule en relisant les articles."

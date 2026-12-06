@@ -35,6 +35,20 @@ function loadEnvLocal(filePath: string): void {
   }
 }
 
+/**
+ * Lit le design imposé en argument : un nom de template ou un objet JSON.
+ * `resolveDesign` assainit ensuite chaque champ, comme pour une valeur en base.
+ */
+function parseDesignOverride(arg: string | undefined): unknown {
+  if (!arg) return undefined;
+  if (!arg.trim().startsWith("{")) return { template: arg };
+  try {
+    return JSON.parse(arg);
+  } catch {
+    throw new Error("Design imposé : JSON illisible.");
+  }
+}
+
 async function main(): Promise<void> {
   loadEnvLocal(path.resolve(__dirname, "../.env.local"));
 
@@ -62,7 +76,7 @@ async function main(): Promise<void> {
 
   const subscriptionId = process.argv[2];
   if (!subscriptionId) {
-    console.error("Usage : tsx scripts/dry-run.ts --list | <subscriptionId> [classic|editorial]");
+    console.error("Usage : tsx scripts/dry-run.ts --list | <subscriptionId> [classic|editorial|brief|<design JSON>]");
     process.exitCode = 1;
     return;
   }
@@ -80,8 +94,10 @@ async function main(): Promise<void> {
     dryRun: true,
     credentials: { provider: "anthropic", apiKey: process.env.ANTHROPIC_API_KEY },
     // Deuxième argument facultatif : impose un template pour l'aperçu, utile
-    // tant que la colonne `design` n'est pas en base ou pour comparer.
-    designOverride: process.argv[3] ? { template: process.argv[3] } : undefined,
+    // tant que la colonne `design` n'est pas en base ou pour comparer. Soit un
+    // nom de template (`brief`), soit un design complet en JSON
+    // (`'{"template":"brief","accent":"#D9531E","sections":[...]}'`).
+    designOverride: parseDesignOverride(process.argv[3]),
   });
 
   if (outcome.status !== "success" || !outcome.preview) {
