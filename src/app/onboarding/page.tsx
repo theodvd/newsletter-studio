@@ -75,6 +75,7 @@ const SECTION_SHORT_LABELS: Record<SectionId, string> = {
   signal: "Signal",
   number: "Number",
   pick: "Pick",
+  flows: "Who pays whom",
 };
 
 const ease = [0.2, 0.8, 0.2, 1] as const;
@@ -884,7 +885,7 @@ function Onboarding() {
                 {draft.tone && <p>Tone: {draft.tone}</p>}
                 {design && (
                   <p className="flex flex-wrap items-center gap-1.5">
-                    <span>Layout: {design.template === "classic" ? "Classic" : "Editorial"}</span>
+                    <span>Layout: {design.template === "classic" ? "Classic" : design.template === "brief" ? "Brief" : "Editorial"}</span>
                     <span
                       className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-white/20"
                       style={{ backgroundColor: design.accent }}

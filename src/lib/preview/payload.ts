@@ -10,7 +10,7 @@
 
 import { getTemplate } from "@/lib/templates";
 import { resolveDesignForSubscription } from "@/lib/templates/design";
-import { classicFixtureEdition, sampleEdition } from "@/lib/templates/fixtures";
+import { classicFixtureEdition, sampleBriefEdition, sampleEdition } from "@/lib/templates/fixtures";
 import { formatEditionDate, normalizeLanguage } from "@/lib/templates/i18n";
 import type { Edition, RenderContext } from "@/lib/templates/types";
 import { generationsLeftToday, type GenerationCounts, type PreviewGenerationLimits } from "./limits";
@@ -90,8 +90,13 @@ export function buildPreviewPayload(input: BuildPreviewPayloadInput): PreviewPay
   // Jamais générée pour de vrai : aperçu d'exemple, instantané et gratuit.
   // Le template classic n'a pas de notion de « sections » (contrairement à
   // editorial) : on lui donne sa propre fixture (`items`), pas `sampleEdition`.
+  // Le brief a sa propre édition d'exemple, avec ses champs (stades, flux).
   const edition: Edition =
-    design.template === "classic" ? classicFixtureEdition : sampleEdition(normalizeLanguage(language), design.sections);
+    design.template === "classic"
+      ? classicFixtureEdition
+      : design.template === "brief"
+        ? sampleBriefEdition(normalizeLanguage(language), design.sections)
+        : sampleEdition(normalizeLanguage(language), design.sections);
   const renderCtx: RenderContext = {
     edition,
     design,

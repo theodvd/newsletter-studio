@@ -13,15 +13,24 @@ const DEFAULT_ACCENT = "#064E3B";
 const ACCENT_RE = /^#[0-9a-fA-F]{6}$/;
 const MAX_TITLE_LENGTH = 60;
 
-const KNOWN_SECTIONS = new Set<SectionId>(["radar", "deep_dive", "signal", "number", "pick"]);
+const KNOWN_SECTIONS = new Set<SectionId>(["radar", "deep_dive", "signal", "number", "pick", "flows"]);
 
 /** Plus d'un envoi par semaine : format court, pensé pour être lu vite. */
 const MULTI_RUN_SECTIONS: SectionId[] = ["radar", "signal", "number"];
 /** Un envoi par semaine : format long, la place pour un deep dive et une reco. */
 const WEEKLY_SECTIONS: SectionId[] = ["radar", "deep_dive", "signal", "number", "pick"];
 
-function defaultSectionsFor(frequencyCron: string): SectionId[] {
-  return runsPerWeek(frequencyCron) > 1 ? MULTI_RUN_SECTIONS : WEEKLY_SECTIONS;
+/**
+ * Brief : le deep dive et la carte des flux sont le cœur du format, même à
+ * plusieurs envois par semaine (il se lit par profondeur, pas d'un bloc).
+ */
+const BRIEF_MULTI_RUN_SECTIONS: SectionId[] = ["radar", "deep_dive", "signal", "number", "flows"];
+const BRIEF_WEEKLY_SECTIONS: SectionId[] = ["radar", "deep_dive", "signal", "number", "flows", "pick"];
+
+function defaultSectionsFor(frequencyCron: string, template: TemplateId = "classic"): SectionId[] {
+  const multi = runsPerWeek(frequencyCron) > 1;
+  if (template === "brief") return multi ? BRIEF_MULTI_RUN_SECTIONS : BRIEF_WEEKLY_SECTIONS;
+  return multi ? MULTI_RUN_SECTIONS : WEEKLY_SECTIONS;
 }
 
 function defaultDesign(frequencyCron: string): Design {
@@ -46,12 +55,17 @@ function sanitizeTitle(value: unknown): string | null {
   return cleaned.slice(0, MAX_TITLE_LENGTH);
 }
 
-function sanitizeSections(value: unknown, fallback: SectionId[]): SectionId[] {
+/**
+ * `flows` n'a de sens que pour le brief : pour tout autre template, la
+ * section est filtrée ici, sinon l'editorial la demanderait au modèle.
+ */
+function sanitizeSections(value: unknown, fallback: SectionId[], template: TemplateId): SectionId[] {
   if (!Array.isArray(value)) return fallback;
   const seen = new Set<SectionId>();
   const kept: SectionId[] = [];
   for (const raw of value) {
     if (typeof raw !== "string" || !KNOWN_SECTIONS.has(raw as SectionId)) continue;
+    if (raw === "flows" && template !== "brief") continue;
     const id = raw as SectionId;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -65,7 +79,7 @@ function sanitizeSections(value: unknown, fallback: SectionId[]): SectionId[] {
  *
  * `raw` peut être `null`/`undefined` (colonne absente, ou veille créée avant
  * ce step), une valeur qui n'est pas un objet, ou un objet dont le
- * `template` n'est ni `classic` ni `editorial` : dans ces trois cas, on
+ * `template` n'est ni `classic`, ni `editorial`, ni `brief` : dans ces trois cas, on
  * renvoie le design classic par défaut EN ENTIER, sans essayer de récupérer
  * un fragment de l'objet fourni, puisqu'un template inconnu signale une
  * donnée qu'on ne sait pas interpréter avec confiance.
@@ -80,17 +94,17 @@ export function resolveDesign(raw: unknown, frequencyCron: string): Design {
 
   const obj = raw as Record<string, unknown>;
   const template: TemplateId | null =
-    obj.template === "classic" || obj.template === "editorial" ? obj.template : null;
+    obj.template === "classic" || obj.template === "editorial" || obj.template === "brief" ? obj.template : null;
   if (!template) {
     return defaultDesign(frequencyCron);
   }
 
-  const fallbackSections = defaultSectionsFor(frequencyCron);
+  const fallbackSections = defaultSectionsFor(frequencyCron, template);
   return {
     template,
     accent: sanitizeAccent(obj.accent),
     title: sanitizeTitle(obj.title),
-    sections: sanitizeSections(obj.sections, fallbackSections),
+    sections: sanitizeSections(obj.sections, fallbackSections, template),
     images: typeof obj.images === "boolean" ? obj.images : true,
   };
 }

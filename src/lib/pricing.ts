@@ -4,6 +4,7 @@
  * du coût récurrent de la veille selon sa fréquence cron et son template.
  */
 
+import { expectedOutputTokensForBriefSections } from "@/lib/templates/brief";
 import { expectedOutputTokensForSections } from "@/lib/templates/editorial";
 import type { Design } from "@/lib/templates/types";
 
@@ -27,12 +28,16 @@ const EDITORIAL_RUN_INPUT_TOKENS = 9_000;
 /**
  * Estimation du coût d'une exécution du moteur, selon le template choisi.
  * Le classic garde exactement l'estimation d'avant les templates (8k in /
- * 1,5k out) ; l'editorial part de la longueur ATTENDUE de ses sections
- * actives, pas de son plafond de sortie, qui n'est qu'un garde-fou.
+ * 1,5k out) ; l'editorial et le brief partent de la longueur ATTENDUE de
+ * leurs sections actives, pas de leur plafond de sortie, qui n'est qu'un
+ * garde-fou. Le brief lit les mêmes articles que l'editorial : même entrée.
  */
 export function estimateRunCostUsd(design: Design): number {
   if (design.template === "editorial") {
     return costUsd(EDITORIAL_RUN_INPUT_TOKENS, expectedOutputTokensForSections(design.sections));
+  }
+  if (design.template === "brief") {
+    return costUsd(EDITORIAL_RUN_INPUT_TOKENS, expectedOutputTokensForBriefSections(design.sections));
   }
   return ENGINE_RUN_COST_USD;
 }
