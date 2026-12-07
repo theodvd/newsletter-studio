@@ -7,15 +7,15 @@ import { decryptSecret } from "@/lib/crypto";
 import { safeFetchText } from "@/lib/tools/safe-fetch";
 import { allItems, getTemplate, resolveDesign } from "@/lib/templates";
 import { formatEditionDate } from "@/lib/templates/i18n";
-import type { Edition, RenderContext, SlackPayload, SpecContext } from "@/lib/templates/types";
+import type { Design, Edition, RenderContext, SlackPayload, SpecContext, Template } from "@/lib/templates/types";
 import { alertFailure } from "./alert";
 import { loadConfig, loadHistory, logDelivery } from "./config";
 import { enrichImages } from "./images";
-import { generateDigestText, type LlmCredentials, type LlmProvider } from "./llm";
+import { generateDigestText, type GenerateOptions, type LlmCredentials, type LlmProvider, type LlmResult } from "./llm";
 import { parseAndFilter, type FetchedSource } from "./parse";
 import { buildPrompt, parseEditionWithMemory } from "./prompt";
 import { canSendToList, sendBrevoCampaign, sendEmail, sendSlack, withUnsubscribeLink } from "./send";
-import type { RunOutcome, SourceFetchTarget, SubscriptionConfig } from "./types";
+import type { Article, RunOutcome, SourceFetchTarget, SubscriptionConfig } from "./types";
 import { verifyFlows } from "./verify";
 
 /** Au-delà, l'editorial et le brief (plus longs à générer) risquent le timeout par défaut. */
@@ -60,7 +60,7 @@ async function fetchSources(config: SubscriptionConfig): Promise<FetchedSource[]
  * l'hébergeur indéfiniment. Elle sert à la transition des veilles antérieures
  * au BYOK, et au développement.
  */
-function resolveCredentials(config: SubscriptionConfig): LlmCredentials | null {
+export function resolveCredentials(config: SubscriptionConfig): LlmCredentials | null {
   // Le modèle propre à la veille (réglé par l'opérateur) passe avant le modèle global.
   const model = config.model || process.env.ENGINE_MODEL || null;
   const effort = config.effort || null;
@@ -108,36 +108,104 @@ export type RunOptions = {
   designOverride?: unknown;
 };
 
+/** Ce qu'il faut pour livrer une édition une fois la réponse du modèle obtenue. */
+export type DeliveryContext = {
+  config: SubscriptionConfig;
+  design: Design;
+  template: Template;
+  specCtx: SpecContext;
+  toList: boolean;
+  /** Articles donnés au modèle : vérification des flux, images, historique. */
+  articles: Article[];
+};
+
+/** Une édition prête à générer : contexte de livraison, clé et prompt. */
+export type PreparedEdition = DeliveryContext & {
+  ok: true;
+  credentials: LlmCredentials;
+  system: string;
+  user: string;
+  generateOptions: GenerateOptions;
+};
+
 /**
- * Produit et envoie une édition.
- * Ne lève jamais : tout échec devient une `delivery` en erreur, visible par
- * l'utilisateur dans son historique, plutôt qu'une panne silencieuse.
+ * Préparation impossible. `report` : l'échec mérite une delivery en erreur et
+ * une alerte (voir `settleFailure`) ; sinon c'est un simple saut, ou une
+ * config illisible qu'on ne peut même pas attribuer.
  */
-export async function runSubscription(
+export type PrepareFailure = {
+  ok: false;
+  outcome: RunOutcome;
+  report: boolean;
+  config?: SubscriptionConfig;
+};
+
+/** Journalise l'échec d'une édition (hors aperçu) et alerte l'opérateur. */
+export async function reportFailure(
   subscriptionId: string,
-  now: Date = new Date(),
-  opts: RunOptions = {}
+  config: SubscriptionConfig,
+  reason: string,
+  dryRun?: boolean
 ): Promise<RunOutcome> {
+  if (!dryRun) {
+    await logDelivery({ subscriptionId, status: "error", error: reason, edition: null, articles: [] });
+    await alertFailure({ subscriptionId, name: config.name, reason });
+  }
+  return { subscriptionId, status: "error", reason };
+}
+
+/** Transforme un échec de préparation en résultat, en le signalant s'il le faut. */
+export async function settleFailure(subscriptionId: string, failure: PrepareFailure, dryRun?: boolean): Promise<RunOutcome> {
+  if (failure.report && failure.config) {
+    return reportFailure(subscriptionId, failure.config, failure.outcome.reason || "erreur inconnue", dryRun);
+  }
+  return failure.outcome;
+}
+
+/**
+ * Première moitié d'une édition : config, clé, sources, filtre, prompt.
+ * N'écrit rien et n'alerte pas : c'est à l'appelant de décider (le mode Batch
+ * prépare 3 h à l'avance et ne doit pas signaler un échec qui se rattrapera à
+ * l'heure d'envoi).
+ *
+ * `editionDate` : la date écrite dans le prompt. C'est `now`, sauf en mode
+ * Batch où l'édition est préparée avant son heure d'envoi.
+ */
+export async function prepareEdition(
+  subscriptionId: string,
+  now: Date,
+  opts: RunOptions = {},
+  editionDate: Date = now
+): Promise<PreparedEdition | PrepareFailure> {
   let config: SubscriptionConfig;
   try {
     config = await loadConfig(subscriptionId);
   } catch (e) {
-    return { subscriptionId, status: "error", reason: e instanceof Error ? e.message : "config illisible" };
+    return {
+      ok: false,
+      report: false,
+      outcome: { subscriptionId, status: "error", reason: e instanceof Error ? e.message : "config illisible" },
+    };
   }
 
-  const fail = async (reason: string): Promise<RunOutcome> => {
-    if (!opts.dryRun) {
-      await logDelivery({ subscriptionId, status: "error", error: reason, edition: null, articles: [] });
-      await alertFailure({ subscriptionId, name: config.name, reason });
-    }
-    return { subscriptionId, status: "error", reason };
-  };
+  const failed = (reason: string): PrepareFailure => ({
+    ok: false,
+    report: true,
+    config,
+    outcome: { subscriptionId, status: "error", reason },
+  });
+  const skipped = (reason: string): PrepareFailure => ({
+    ok: false,
+    report: false,
+    config,
+    outcome: { subscriptionId, status: "skipped", reason },
+  });
 
   // Envoi à une liste : vérifié AVANT tout appel au modèle, pour ne rien
   // dépenser sur une édition qui ne pourrait pas partir.
   const toList = config.channel === "email" && config.brevo_list_id != null;
   if (toList && !opts.dryRun && !canSendToList(config.user_id)) {
-    return fail("Envoi à une liste refusé : ce compte n'est pas dans ENGINE_LIST_SEND_USER_IDS.");
+    return failed("Envoi à une liste refusé : ce compte n'est pas dans ENGINE_LIST_SEND_USER_IDS.");
   }
 
   // Des identifiants imposés (aperçu, script) gardent le modèle et l'effort de
@@ -154,8 +222,8 @@ export async function runSubscription(
     // erreur à chaque tick : ce serait du bruit, pas une panne. Sauf pour une
     // liste : des lecteurs attendent l'édition, l'opérateur doit le savoir.
     const reason = "Aucune clé API configurée pour ce compte.";
-    if (toList && !opts.dryRun) return fail(reason);
-    return { subscriptionId, status: "skipped", reason };
+    if (toList && !opts.dryRun) return failed(reason);
+    return skipped(reason);
   }
 
   const language = config.language || "fr";
@@ -170,7 +238,7 @@ export async function runSubscription(
   try {
     fetched = await fetchSources(config);
   } catch (e) {
-    return fail(e instanceof Error ? e.message : "récupération des sources impossible");
+    return failed(e instanceof Error ? e.message : "récupération des sources impossible");
   }
 
   const { articles, lookback, cutoff } = parseAndFilter(
@@ -188,22 +256,45 @@ export async function runSubscription(
     );
     // Même exception que pour la clé : une newsletter à une liste qui ne part
     // pas est une panne pour ses lecteurs (et l'échec stoppe les relances du tick).
-    if (toList && !opts.dryRun) return fail("Aucun article frais : édition non envoyée.");
-    return { subscriptionId, status: "skipped", reason: "Aucun article frais." };
+    if (toList && !opts.dryRun) return failed("Aucun article frais : édition non envoyée.");
+    return skipped("Aucun article frais.");
   }
 
   const history = await loadHistory(subscriptionId);
-  const { system, user } = buildPrompt(config, articles, now, template, specCtx, history);
+  const { system, user } = buildPrompt(config, articles, editionDate, template, specCtx, history);
 
-  let generated;
-  try {
-    generated = await generateDigestText(credentials, system, user, {
+  return {
+    ok: true,
+    config,
+    design,
+    template,
+    specCtx,
+    toList,
+    articles,
+    credentials,
+    system,
+    user,
+    generateOptions: {
       maxTokens: template.maxOutputTokens(specCtx) + MEMORY_OUTPUT_TOKENS,
       timeoutMs: design.template === "editorial" || design.template === "brief" ? EDITORIAL_TIMEOUT_MS : undefined,
-    });
-  } catch (e) {
-    return fail(e instanceof Error ? e.message : "appel du modèle en échec");
-  }
+    },
+  };
+}
+
+/**
+ * Seconde moitié d'une édition : lecture de la réponse, vérification des
+ * flux, images, rendu, puis envoi (ou aperçu) et journalisation.
+ */
+export async function deliverEdition(
+  ctx: DeliveryContext,
+  generated: LlmResult,
+  now: Date,
+  opts: Pick<RunOptions, "dryRun"> = {}
+): Promise<RunOutcome> {
+  const { config, design, template, specCtx, toList, articles } = ctx;
+  const subscriptionId = config.id;
+  const language = specCtx.language;
+  const fail = (reason: string) => reportFailure(subscriptionId, config, reason, opts.dryRun);
 
   let edition: Edition;
   let memory: string | null;
@@ -280,4 +371,27 @@ export async function runSubscription(
     inputTokens: generated.inputTokens,
     outputTokens: generated.outputTokens,
   };
+}
+
+/**
+ * Produit et envoie une édition, d'un seul tenant (appel direct au modèle).
+ * Ne lève jamais : tout échec devient une `delivery` en erreur, visible par
+ * l'utilisateur dans son historique, plutôt qu'une panne silencieuse.
+ */
+export async function runSubscription(
+  subscriptionId: string,
+  now: Date = new Date(),
+  opts: RunOptions = {}
+): Promise<RunOutcome> {
+  const prepared = await prepareEdition(subscriptionId, now, opts);
+  if (!prepared.ok) return settleFailure(subscriptionId, prepared, opts.dryRun);
+
+  let generated: LlmResult;
+  try {
+    generated = await generateDigestText(prepared.credentials, prepared.system, prepared.user, prepared.generateOptions);
+  } catch (e) {
+    return reportFailure(subscriptionId, prepared.config, e instanceof Error ? e.message : "appel du modèle en échec", opts.dryRun);
+  }
+
+  return deliverEdition(prepared, generated, now, opts);
 }

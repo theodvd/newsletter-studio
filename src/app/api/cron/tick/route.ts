@@ -37,7 +37,7 @@ export async function POST(request: Request) {
   try {
     const report = await runTick();
     console.log(
-      `[engine] tick : ${report.checked} veilles actives, ${report.due} dues, ` +
+      `[engine] tick : ${report.checked} veilles actives, ${report.due} dues, ${report.submitted} en batch, ` +
         report.outcomes.map((o) => `${o.subscriptionId.slice(0, 8)}=${o.status}`).join(" ")
     );
     return NextResponse.json(report);
