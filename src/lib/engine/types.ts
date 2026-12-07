@@ -97,7 +97,8 @@ export type Article = {
 /** Résultat d'une exécution, pour la journalisation et le rapport de tick. */
 export type RunOutcome = {
   subscriptionId: string;
-  status: "success" | "error" | "skipped";
+  /** `queued` : édition soumise en mode Batch, livrée plus tard à l'heure d'envoi. */
+  status: "success" | "error" | "skipped" | "queued";
   reason?: string;
   itemsSent?: number;
   inputTokens?: number;
