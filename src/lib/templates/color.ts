@@ -1,7 +1,8 @@
 /**
- * Petits utilitaires de couleur pour le template editorial : dériver un fond
- * teinté de l'accent choisi (encadrés, callouts) et décider quel texte reste
- * lisible dessus, sans dépendre d'une palette figée.
+ * Petits utilitaires de couleur pour les templates editorial et brief : dériver
+ * un fond teinté de l'accent choisi (encadrés, callouts), décider quel texte
+ * reste lisible dessus, et ajuster un accent pour qu'il serve de couleur de
+ * texte avec un contraste suffisant, sans dépendre d'une palette figée.
  */
 
 function parseHex(hex: string): [number, number, number] {
@@ -38,4 +39,44 @@ function relativeLuminance(hex: string): number {
 /** Texte blanc ou encre foncée : celui des deux qui contraste le mieux sur `hex`. */
 export function readableOn(hex: string): string {
   return relativeLuminance(hex) > 0.5 ? "#1C1917" : "#ffffff";
+}
+
+/** Mélange `hex` avec `target` (`ratio` : part de `target`, 0 à 1). Sortie en majuscules. */
+export function mix(hex: string, target: string, ratio: number): string {
+  const a = parseHex(hex);
+  const b = parseHex(target);
+  const t = Math.min(1, Math.max(0, ratio));
+  return `#${a.map((c, i) => toHex(c + (b[i] - c) * t)).join("")}`.toUpperCase();
+}
+
+/** Rapport de contraste WCAG entre deux couleurs (de 1 à 21). */
+export function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * Rapproche `hex` de `toward` (noir pour un fond clair, blanc pour un fond
+ * sombre) par petits pas, jusqu'à atteindre `min` de contraste sur `bg`.
+ * Une couleur déjà assez contrastée revient inchangée (en majuscules). Le
+ * dernier pas vaut `toward` lui-même : le résultat respecte donc toujours le
+ * seuil dès que `toward` le respecte.
+ */
+export function fitContrast(hex: string, bg: string, toward: string, min = 4.5): string {
+  let out = mix(hex, toward, 0);
+  for (let k = 0.02; contrastRatio(out, bg) < min && k <= 1.0001; k += 0.02) {
+    out = mix(hex, toward, Math.min(1, k));
+  }
+  return out;
+}
+
+/** L'accent utilisé comme couleur de texte sur `bg` clair : assombri jusqu'à 4,5:1. */
+export function accentTextOnLight(accent: string, bg = "#FFFFFF"): string {
+  return fitContrast(accent, bg, "#000000");
+}
+
+/** L'accent utilisé comme couleur de texte sur `bg` sombre : éclairci jusqu'à 4,5:1. */
+export function accentTextOnDark(accent: string, bg: string): string {
+  return fitContrast(accent, bg, "#FFFFFF");
 }

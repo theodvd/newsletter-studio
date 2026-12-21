@@ -61,9 +61,28 @@ describe("allItems", () => {
   });
 });
 
+describe("allItems : flux du brief", () => {
+  it("ajoute l'article d'un flux absent des autres sections, sans doublon", () => {
+    const edition: Edition = {
+      subject: "s",
+      intro: "i",
+      radar: [{ title: "Radar 1", url: "https://example.com/radar1" }],
+      flows: [
+        { buyer: "b", nature: "n1", stage: "contract", suppliers: [{ name: "x" }], url: "https://example.com/radar1" },
+        { buyer: "b", nature: "n2", stage: "announced", suppliers: [{ name: "y" }], url: "https://example.com/flux" },
+      ],
+    };
+    expect(allItems(edition)).toEqual([
+      { url: "https://example.com/radar1", title: "Radar 1" },
+      { url: "https://example.com/flux", title: "n2" },
+    ]);
+  });
+});
+
 describe("getTemplate", () => {
-  it("résout classic et editorial par id", () => {
+  it("résout classic, editorial et brief par id", () => {
     expect(getTemplate("classic").id).toBe("classic");
     expect(getTemplate("editorial").id).toBe("editorial");
+    expect(getTemplate("brief").id).toBe("brief");
   });
 });

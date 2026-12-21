@@ -1,6 +1,6 @@
 /**
- * Enrichissement d'une édition en images d'articles, pour le template
- * editorial (le classic n'affiche jamais d'image).
+ * Enrichissement d'une édition en images d'articles, pour les templates
+ * editorial et brief (le classic n'affiche jamais d'image).
  *
  * Deux sources, dans cet ordre : l'image déjà extraite du flux RSS pendant le
  * parsing (`Article.image_url`), sinon une récupération de la page de
@@ -13,8 +13,9 @@
  * Remarque de contrat : `Pick` (« La Reco », dans `templates/types.ts`) n'a
  * pas de champ `image_url` (ce type est fixé par le contrat de templates et
  * ne doit pas changer de signature). Seuls `radar` et `deep_dive` sont donc
- * enrichis ici ; `renderEmail` de l'editorial n'affiche d'ailleurs pas
- * d'image sur la carte Reco.
+ * enrichis pour l'editorial ; `renderEmail` de l'editorial n'affiche
+ * d'ailleurs pas d'image sur la carte Reco. Le brief, qui illustre chaque
+ * ligne de son étage « En 1 minute », enrichit aussi les brèves du `signal`.
  */
 
 import type { Article } from "./types";
@@ -23,7 +24,7 @@ import { safeFetchText } from "@/lib/tools/safe-fetch";
 import type { Design, Edition, EditionItem } from "@/lib/templates/types";
 
 /** Au-delà, on arrête : chaque fetch supplémentaire coûte du temps sur le budget du cron. */
-const MAX_IMAGE_FETCHES = 6;
+const MAX_IMAGE_FETCHES = 8;
 
 /** Ne lit que le contenu utile (déclarations meta), pas la page entière. */
 const MAX_HTML_SCAN_LENGTH = 80000;
@@ -80,8 +81,9 @@ function consider(
 }
 
 /**
- * Remplit `image_url` sur les items radar et le deep dive, en place.
- * Ne fait rien pour le template classic ou si `design.images` est faux.
+ * Remplit `image_url` sur les items radar et le deep dive (et les brèves du
+ * signal pour le brief), en place. Ne fait rien pour le template classic ou
+ * si `design.images` est faux.
  */
 export async function enrichImages(edition: Edition, articles: Article[], design: Design): Promise<void> {
   if (design.template === "classic" || !design.images) return;
@@ -91,6 +93,9 @@ export async function enrichImages(edition: Edition, articles: Article[], design
 
   for (const item of edition.radar || []) consider(item, byNorm, targets);
   if (edition.deep_dive) consider(edition.deep_dive, byNorm, targets);
+  if (design.template === "brief") {
+    for (const item of edition.signal || []) consider(item, byNorm, targets);
+  }
 
   await Promise.all(
     targets.slice(0, MAX_IMAGE_FETCHES).map(async ({ url, item }) => {

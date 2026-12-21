@@ -121,3 +121,32 @@ describe("extractOgImage : formats mal affichés par les clients mail", () => {
     expect(extractOgImage(html, "https://example.com/article")).toBeNull();
   });
 });
+
+describe("enrichImages : brief", () => {
+  it("le brief enrichit aussi les brèves du signal, l'editorial non", async () => {
+    const articles = [article({ url: "https://example.com/s1", url_norm: "https://example.com/s1", image_url: "https://cdn.example.com/s1.jpg" })];
+    const brief: Edition = { subject: "s", intro: "i", signal: [{ title: "S", url: "https://example.com/s1" }] };
+    await enrichImages(brief, articles, baseDesign({ template: "brief" }));
+    expect(brief.signal?.[0].image_url).toBe("https://cdn.example.com/s1.jpg");
+
+    const editorial: Edition = { subject: "s", intro: "i", signal: [{ title: "S", url: "https://example.com/s1" }] };
+    await enrichImages(editorial, articles, baseDesign());
+    expect(editorial.signal?.[0].image_url).toBeUndefined();
+  });
+
+  it("plafonne à 8 récupérations de page par édition", async () => {
+    const { safeFetchText } = await import("@/lib/tools/safe-fetch");
+    vi.mocked(safeFetchText).mockReset();
+    vi.mocked(safeFetchText).mockResolvedValue({ ok: false, text: "", contentType: "text/html" } as never);
+    const urls = Array.from({ length: 10 }, (_, i) => `https://example.com/a${i}`);
+    const articles = urls.map((u) => article({ url: u, url_norm: u }));
+    const edition: Edition = {
+      subject: "s",
+      intro: "i",
+      radar: urls.slice(0, 3).map((u) => ({ title: "R", url: u })),
+      signal: urls.slice(3).map((u) => ({ title: "S", url: u })),
+    };
+    await enrichImages(edition, articles, baseDesign({ template: "brief" }));
+    expect(safeFetchText).toHaveBeenCalledTimes(8);
+  });
+});

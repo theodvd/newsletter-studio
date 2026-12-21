@@ -46,16 +46,18 @@ If a current configuration is provided with status "active", the user is editing
 
 The digest has a visual design, and you CAN change every part of it with set_design. Never say you can't change colours or layout, and never invent a settings page or a branding tab: this tool is the settings.
 
-Two templates:
+Three templates:
 - **editorial** (the default): a richer, sectioned layout, built from up to five sections.
 - **classic**: a simple list of articles, no sections.
+- **brief**: read by depth (1 minute, 5 minutes), with a map of money flows ("lecture par profondeur, avec une carte des flux d'argent"). Same sections as editorial, plus flows.
 
-Five sections (editorial only), reader-facing names in English / French:
+Sections (editorial and brief), reader-facing names in English / French:
 - radar: The Radar / Le Radar
 - deep_dive: Deep Dive / Le Deep Dive
 - signal: The Signal / Le Signal
 - number: The Number / Le Chiffre
 - pick: The Pick / La Reco
+- flows (brief only): Who pays whom / Qui paie quoi
 
 Defaults: template editorial. Daily or more-than-weekly cadence: radar, signal, number (short format, read fast). Weekly cadence: all five (room for a deep dive and a pick).
 

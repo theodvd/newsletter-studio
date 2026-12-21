@@ -136,6 +136,15 @@ describe("editorialTemplate.validate : un article cité une seule fois", () => {
   });
 });
 
+describe("editorialTemplate : la section flows du brief est ignorée", () => {
+  it("ne demande ni n'exige flows, même si le design la liste", () => {
+    const sections: Design["sections"] = [...FULL_SECTIONS, "flows"];
+    expect(editorialTemplate.outputSpec(ctx(sections))).toBe(editorialTemplate.outputSpec(ctx(FULL_SECTIONS)));
+    expect(editorialTemplate.maxOutputTokens(ctx(sections))).toBe(editorialTemplate.maxOutputTokens(ctx(FULL_SECTIONS)));
+    expect(() => editorialTemplate.validate(validJson(), ctx(sections))).not.toThrow();
+  });
+});
+
 describe("editorialTemplate.maxOutputTokens", () => {
   it("borne le plafond entre 4000 et 12000, avec une marge de 1,8 sur l'attendu", () => {
     expect(editorialTemplate.maxOutputTokens(ctx(["radar"]))).toBeGreaterThanOrEqual(4000);

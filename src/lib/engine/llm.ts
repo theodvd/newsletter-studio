@@ -11,6 +11,8 @@
  *                Mistral, un modèle local...), d'où le `base_url` paramétrable.
  */
 
+import Anthropic from "@anthropic-ai/sdk";
+
 export type LlmProvider = "anthropic" | "openai";
 
 export type LlmCredentials = {
@@ -187,6 +189,23 @@ export function looksLikeValidKey(provider: LlmProvider, key: string): boolean {
   return k.startsWith("sk-") || k.startsWith("gsk_") || k.startsWith("or-");
 }
 
+/**
+ * Paramètres d'une requête Messages pour une édition, communs à l'appel direct
+ * et au mode Batch : les deux doivent produire la même édition, au prix près.
+ */
+export function anthropicRequestParams(creds: LlmCredentials, system: string, user: string, maxTokens: number) {
+  const model = creds.model || DEFAULT_MODELS.anthropic;
+  return {
+    model,
+    max_tokens: anthropicMaxTokens(model, maxTokens, creds.effort),
+    system,
+    messages: [{ role: "user" as const, content: user }],
+    // Pas de paramètre `thinking` : les modèles récents raisonnent d'eux-mêmes
+    // (adaptatif), et certains refusent toute autre configuration (400).
+    ...(creds.effort ? { output_config: { effort: creds.effort } } : {}),
+  };
+}
+
 async function callAnthropic(
   creds: LlmCredentials,
   system: string,
@@ -194,7 +213,8 @@ async function callAnthropic(
   maxTokens: number,
   timeoutMs: number
 ): Promise<LlmResult> {
-  const model = creds.model || DEFAULT_MODELS.anthropic;
+  const params = anthropicRequestParams(creds, system, user, maxTokens);
+  const model = params.model;
   const stream = thinks(model, creds.effort);
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -204,16 +224,7 @@ async function callAnthropic(
       "x-api-key": creds.apiKey,
     },
     signal: AbortSignal.timeout(stream ? Math.max(timeoutMs, THINKING_TIMEOUT_MS) : timeoutMs),
-    body: JSON.stringify({
-      model,
-      max_tokens: anthropicMaxTokens(model, maxTokens, creds.effort),
-      system,
-      messages: [{ role: "user", content: user }],
-      // Pas de paramètre `thinking` : les modèles récents raisonnent d'eux-mêmes
-      // (adaptatif), et certains refusent toute autre configuration (400).
-      ...(creds.effort ? { output_config: { effort: creds.effort } } : {}),
-      ...(stream ? { stream: true } : {}),
-    }),
+    body: JSON.stringify({ ...params, ...(stream ? { stream: true } : {}) }),
   });
 
   if (!res.ok) {
@@ -276,6 +287,94 @@ async function callOpenAiCompatible(
     outputTokens: data?.usage?.completion_tokens ?? 0,
     model,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Mode Batch (Anthropic uniquement)
+// ---------------------------------------------------------------------------
+//
+// L'API Message Batches facture tous les tokens, réflexion comprise, à moitié
+// prix, contre un résultat asynchrone (souvent en moins d'une heure, 24 h au
+// plus). Une édition est préparée à l'avance puis relevée à l'heure d'envoi :
+// voir `src/lib/engine/batch.ts` pour l'orchestration.
+
+/** Identifiant de la requête dans son batch : un batch ne porte qu'une édition. */
+const BATCH_CUSTOM_ID = "edition";
+
+function anthropicClient(creds: LlmCredentials): Anthropic {
+  return new Anthropic({ apiKey: creds.apiKey, maxRetries: 2, timeout: 60000 });
+}
+
+/** Soumet une édition au mode Batch et renvoie l'identifiant du batch. */
+export async function submitAnthropicBatch(
+  creds: LlmCredentials,
+  system: string,
+  user: string,
+  opts: GenerateOptions = {}
+): Promise<string> {
+  const params = anthropicRequestParams(creds, system, user, opts.maxTokens ?? DEFAULT_MAX_TOKENS);
+  const batch = await anthropicClient(creds).messages.batches.create({
+    // `output_config` n'est pas encore typé partout dans le SDK : la forme est
+    // celle de l'appel direct, que l'API accepte telle quelle.
+    requests: [{ custom_id: BATCH_CUSTOM_ID, params: params as Anthropic.MessageCreateParamsNonStreaming }],
+  });
+  return batch.id;
+}
+
+/** Une entrée de résultat de batch, réduite à ce que le moteur en lit. */
+export type BatchEntry = {
+  result:
+    | { type: "succeeded"; message: unknown }
+    | { type: "errored"; error?: { error?: { message?: string } } }
+    | { type: "canceled" }
+    | { type: "expired" };
+};
+
+/**
+ * Convertit l'entrée d'un batch en résultat d'appel, ou lève avec la raison.
+ * Mêmes garde-fous que l'appel direct (refus, troncature, réponse vide).
+ */
+export function readBatchEntry(entry: BatchEntry | null | undefined, model: string): LlmResult {
+  const result = entry?.result;
+  if (!result) throw new Error("Batch terminé sans résultat pour l'édition.");
+  if (result.type === "errored") {
+    throw new Error(`Batch en erreur : ${result.error?.error?.message || "erreur inconnue"}`);
+  }
+  if (result.type !== "succeeded") throw new Error(`Batch ${result.type === "expired" ? "expiré" : "annulé"}.`);
+  const message = result.message as { usage?: { input_tokens?: number; output_tokens?: number }; model?: string };
+  return {
+    text: extractAnthropicText(message),
+    inputTokens: message?.usage?.input_tokens ?? 0,
+    outputTokens: message?.usage?.output_tokens ?? 0,
+    model: message?.model || model,
+  };
+}
+
+export type BatchState =
+  | { state: "running" }
+  | { state: "done"; result: LlmResult }
+  | { state: "failed"; reason: string };
+
+/** Relève un batch : encore en cours, terminé avec l'édition, ou inutilisable. */
+export async function retrieveAnthropicBatch(creds: LlmCredentials, batchId: string): Promise<BatchState> {
+  const client = anthropicClient(creds);
+  const batch = await client.messages.batches.retrieve(batchId);
+  if (batch.processing_status !== "ended") return { state: "running" };
+
+  let entry: BatchEntry | undefined;
+  for await (const item of await client.messages.batches.results(batchId)) {
+    if (item.custom_id === BATCH_CUSTOM_ID) entry = item as unknown as BatchEntry;
+  }
+  try {
+    return { state: "done", result: readBatchEntry(entry, creds.model || DEFAULT_MODELS.anthropic) };
+  } catch (e) {
+    return { state: "failed", reason: e instanceof Error ? e.message : "résultat illisible" };
+  }
+}
+
+/** Annule un batch qui n'a pas fini à temps (best effort : l'édition part de toute façon). */
+export async function cancelAnthropicBatch(creds: LlmCredentials, batchId: string): Promise<void> {
+  await anthropicClient(creds).messages.batches.cancel(batchId);
 }
 
 /** Point d'entrée unique : route vers le bon fournisseur. */

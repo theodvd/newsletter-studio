@@ -125,3 +125,15 @@ export function isDue(params: {
   }
   return { due: true, occurrence };
 }
+
+/**
+ * Prochaine occurrence prévue dans les `leadMinutes` à venir, strictement
+ * après `now`, ou null. Sert au mode Batch : l'édition est soumise dès
+ * l'ouverture de cette fenêtre, puis relevée à l'heure d'envoi.
+ */
+export function upcomingOccurrence(cron: string, now: Date, leadMinutes: number): Date | null {
+  if (!(leadMinutes > 0)) return null;
+  const horizon = new Date(now.getTime() + leadMinutes * 60000);
+  const occurrence = lastOccurrenceBefore(cron, horizon);
+  return occurrence && occurrence.getTime() > now.getTime() ? occurrence : null;
+}

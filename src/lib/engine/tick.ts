@@ -4,7 +4,8 @@
  */
 
 import { createAdminClient } from "@/lib/supabase/server";
-import { isDue } from "./due";
+import { batchKey, batchLeadMinutes, collectBatchEdition, loadBatchRows, submitBatchEdition, type BatchRow } from "./batch";
+import { CATCH_UP_MINUTES, isDue, upcomingOccurrence } from "./due";
 import { loadActiveSubscriptions } from "./config";
 import { runSubscription } from "./run";
 import { purgeOldFlags } from "@/lib/abuse/report";
@@ -54,6 +55,8 @@ async function lastAttempts(): Promise<Map<string, Date>> {
 export type TickReport = {
   checked: number;
   due: number;
+  /** Éditions soumises en mode Batch pendant ce tick (livrées à leur heure d'envoi). */
+  submitted: number;
   outcomes: RunOutcome[];
 };
 
@@ -86,19 +89,46 @@ async function mapWithConcurrency<T, R>(items: T[], limit: number, worker: (item
   return results;
 }
 
-/** Exécute toutes les veilles dues, avec une concurrence limitée (voir `TICK_CONCURRENCY`). */
+/**
+ * Exécute toutes les veilles dues, avec une concurrence limitée (voir `TICK_CONCURRENCY`).
+ *
+ * Mode Batch (voir `./batch`) : une veille dont l'envoi tombe dans les
+ * `ENGINE_BATCH_LEAD_MINUTES` à venir est soumise en batch dès maintenant ;
+ * à l'heure d'envoi, une veille due avec un batch soumis est relevée au lieu
+ * d'être générée par l'appel direct.
+ */
 export async function runTick(now: Date = new Date()): Promise<TickReport> {
-  const [subscriptions, attempts] = await Promise.all([loadActiveSubscriptions(), lastAttempts()]);
+  const lead = batchLeadMinutes();
+  const [subscriptions, attempts, batchRows] = await Promise.all([
+    loadActiveSubscriptions(),
+    lastAttempts(),
+    lead > 0 ? loadBatchRows(new Date(now.getTime() - CATCH_UP_MINUTES * 60000)) : Promise.resolve(null),
+  ]);
 
-  const dueIds: string[] = [];
+  type Job = { id: string; kind: "run" | "collect" | "submit"; run: () => Promise<RunOutcome> };
+  const jobs: Job[] = [];
   for (const sub of subscriptions) {
-    const { due } = isDue({
+    if (inFlight.has(sub.id)) {
+      console.log(`[engine] ${sub.id} : édition déjà en cours, pas de relance.`);
+      continue;
+    }
+    const { due, occurrence } = isDue({
       cron: sub.frequency_cron,
       now,
       lastSentAt: attempts.get(sub.id) ?? null,
     });
-    if (due && !inFlight.has(sub.id)) dueIds.push(sub.id);
-    else if (due) console.log(`[engine] ${sub.id} : édition déjà en cours, pas de relance.`);
+    if (due) {
+      const row: BatchRow | undefined = occurrence ? batchRows?.get(batchKey(sub.id, occurrence)) : undefined;
+      if (row?.status === "submitted") jobs.push({ id: sub.id, kind: "collect", run: () => collectBatchEdition(row, now) });
+      else jobs.push({ id: sub.id, kind: "run", run: () => runSubscription(sub.id, now) });
+      continue;
+    }
+    // Sans lecture de `batch_editions` (mode coupé ou table absente), aucune soumission.
+    if (!batchRows) continue;
+    const upcoming = upcomingOccurrence(sub.frequency_cron, now, lead);
+    if (upcoming && !batchRows.has(batchKey(sub.id, upcoming))) {
+      jobs.push({ id: sub.id, kind: "submit", run: () => submitBatchEdition(sub.id, upcoming, now) });
+    }
   }
 
   // Entretien quotidien : purge des conversations signalées expirées. Une fois
@@ -110,19 +140,24 @@ export async function runTick(now: Date = new Date()): Promise<TickReport> {
 
   // Réservées tout de suite, avant toute attente : un tick concurrent qui
   // arriverait pendant la file d'attente de `mapWithConcurrency` les verra.
-  for (const id of dueIds) inFlight.add(id);
+  for (const job of jobs) inFlight.add(job.id);
 
-  const outcomes = await mapWithConcurrency(dueIds, TICK_CONCURRENCY, async (id): Promise<RunOutcome> => {
+  const outcomes = await mapWithConcurrency(jobs, TICK_CONCURRENCY, async (job): Promise<RunOutcome> => {
     try {
-      return await runSubscription(id, now);
+      return await job.run();
     } catch (e) {
-      // Filet de sécurité : runSubscription ne doit jamais lever, mais un tick
+      // Filet de sécurité : ces fonctions ne doivent jamais lever, mais un tick
       // ne doit surtout pas s'arrêter sur une veille.
-      return { subscriptionId: id, status: "error", reason: e instanceof Error ? e.message : "erreur inattendue" };
+      return { subscriptionId: job.id, status: "error", reason: e instanceof Error ? e.message : "erreur inattendue" };
     } finally {
-      inFlight.delete(id);
+      inFlight.delete(job.id);
     }
   });
 
-  return { checked: subscriptions.length, due: dueIds.length, outcomes };
+  return {
+    checked: subscriptions.length,
+    due: jobs.filter((j) => j.kind !== "submit").length,
+    submitted: outcomes.filter((o) => o.status === "queued").length,
+    outcomes,
+  };
 }

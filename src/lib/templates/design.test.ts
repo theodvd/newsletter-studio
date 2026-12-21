@@ -81,6 +81,35 @@ describe("resolveDesign", () => {
   });
 });
 
+describe("resolveDesign : template brief", () => {
+  it("accepte brief, avec ses sections par défaut selon la cadence", () => {
+    expect(resolveDesign({ template: "brief" }, DAILY_CRON)).toMatchObject({
+      template: "brief",
+      sections: ["radar", "deep_dive", "signal", "number", "flows"],
+    });
+    expect(resolveDesign({ template: "brief" }, WEEKLY_CRON).sections).toEqual([
+      "radar", "deep_dive", "signal", "number", "flows", "pick",
+    ]);
+  });
+
+  it("garde flows pour le brief", () => {
+    expect(resolveDesign({ template: "brief", sections: ["flows", "radar"] }, WEEKLY_CRON).sections).toEqual(["flows", "radar"]);
+  });
+
+  it("filtre flows pour l'editorial, sans casser le reste", () => {
+    expect(resolveDesign({ template: "editorial", sections: ["radar", "flows", "number"] }, WEEKLY_CRON).sections).toEqual([
+      "radar", "number",
+    ]);
+    // flows seul : la liste tombe à vide, on retombe sur le défaut editorial.
+    expect(resolveDesign({ template: "editorial", sections: ["flows"] }, DAILY_CRON).sections).toEqual(["radar", "signal", "number"]);
+  });
+
+  it("les défauts de l'editorial et du classic ne changent pas", () => {
+    expect(resolveDesign({ template: "editorial" }, DAILY_CRON).sections).toEqual(["radar", "signal", "number"]);
+    expect(resolveDesign(undefined, WEEKLY_CRON).sections).toEqual(["radar", "deep_dive", "signal", "number", "pick"]);
+  });
+});
+
 describe("resolveDesignForSubscription", () => {
   it("un brouillon sans design résout sur editorial", () => {
     const resolved = resolveDesignForSubscription({

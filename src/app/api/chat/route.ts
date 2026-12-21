@@ -98,12 +98,17 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: "set_design",
     description:
-      "Changes how the digest LOOKS: template, accent colour, header title, active sections (editorial only) and article images. All fields optional: only what's given changes, everything else keeps its current value. Call this whenever the user asks to change colours, layout, template, sections shown, or images. Never say design can't be changed: this tool does it.",
+      "Changes how the digest LOOKS: template, accent colour, header title, active sections (editorial and brief) and article images. All fields optional: only what's given changes, everything else keeps its current value. Call this whenever the user asks to change colours, layout, template, sections shown, or images. Never say design can't be changed: this tool does it.",
     input_schema: {
       type: "object",
       properties: {
         subscription_id: { type: "string", description: "Id of the digest to update (omitted when editing the digest already in context)" },
-        template: { type: "string", enum: ["editorial", "classic"], description: "editorial: richer, sectioned layout. classic: a simple list of articles." },
+        template: {
+          type: "string",
+          enum: ["editorial", "classic", "brief"],
+          description:
+            "editorial: richer, sectioned layout. classic: a simple list of articles. brief: read by depth (1 minute, 5 minutes), with a map of money flows.",
+        },
         accent: { type: "string", description: "Accent colour driving the header and highlights, hex format #RRGGBB" },
         title: {
           anyOf: [{ type: "string" }, { type: "null" }],
@@ -111,8 +116,9 @@ const TOOLS: Anthropic.Tool[] = [
         },
         sections: {
           type: "array",
-          description: "Ordered list of active sections, editorial template only. Ignored by classic.",
-          items: { type: "string", enum: ["radar", "deep_dive", "signal", "number", "pick"] },
+          description:
+            "Ordered list of active sections, editorial and brief templates. Ignored by classic. flows (who pays whom) exists in brief only.",
+          items: { type: "string", enum: ["radar", "deep_dive", "signal", "number", "pick", "flows"] },
         },
         images: { type: "boolean", description: "Show article images in the digest" },
       },

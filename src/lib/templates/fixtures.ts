@@ -5,7 +5,7 @@
  */
 
 import type { Language } from "./i18n";
-import type { DeepDive, Edition, EditionItem, NumberHighlight, Pick as PickItem, SectionId } from "./types";
+import type { DeepDive, Edition, EditionItem, Flow, NumberHighlight, Pick as PickItem, SectionId } from "./types";
 
 type EditorialPool = {
   subject: string;
@@ -237,7 +237,10 @@ function poolEn(): EditorialPool {
 
 /** Édition d'exemple, générique et plausible, pour l'aperçu et les tests. */
 export function sampleEdition(language: Language, sections: SectionId[]): Edition {
-  const pool = language === "fr" ? poolFr() : poolEn();
+  return sampleFromPool(language === "fr" ? poolFr() : poolEn(), sections);
+}
+
+function sampleFromPool(pool: EditorialPool, sections: SectionId[]): Edition {
   const has = (id: SectionId) => sections.includes(id);
 
   const edition: Edition = {
@@ -251,6 +254,351 @@ export function sampleEdition(language: Language, sections: SectionId[]): Editio
   if (has("signal")) edition.signal = pool.signal;
   if (has("number")) edition.number = pool.number;
   if (has("pick")) edition.pick = pool.pick;
+  return edition;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Édition d'exemple du template brief : thème neutre (mobilité électrique),
+// avec les champs propres au brief (oneliner, stade, pour et contre, flux).
+// Entreprises fictives, URLs sur `example.com`.
+// ─────────────────────────────────────────────────────────────────────────
+
+type BriefPool = EditorialPool & { flows: Flow[] };
+
+function briefPoolFr(): BriefPool {
+  return {
+    subject: "Bus électriques : les villes passent du test à la commande",
+    preheader: "Aussi : Bruxelles veut des bornes rapides partout, et les vélos-cargos lèvent 25 M€.",
+    intro:
+      "Cette semaine, une métropole a commandé plus de bus électriques que toute sa région l'an dernier. Le signe que le marché sort de la phase pilote : pour qui vend des briques logicielles aux opérateurs, la fenêtre s'ouvre maintenant, pas dans trois ans.",
+    radar: [
+      {
+        tag: "transport public",
+        title: "Lille commande 60 bus électriques, maintenance des batteries comprise",
+        summary:
+          "La métropole a notifié un marché de 60 bus électriques livrables d'ici 2028. Le contrat inclut la maintenance des batteries sur huit ans, une première pour un réseau de cette taille.",
+        takeaway:
+          "La maintenance pèse presque autant que les véhicules : c'est là que se loge la marge des fournisseurs de supervision.",
+        oneliner: "Le contrat inclut la maintenance des batteries sur huit ans, une première pour un réseau de cette taille.",
+        stage: "contract",
+        stage_note: "marché notifié, premières livraisons en 2027",
+        url: "https://example.com/lille-bus-electriques",
+        source: "La Voix du Nord",
+        image_url: null,
+      },
+      {
+        tag: "recharge",
+        title: "Bruxelles veut une borne rapide tous les 60 km sur les grands axes",
+        summary:
+          "La Commission propose de financer un maillage de bornes rapides, avec un appel à projets au printemps. Le montant n'est pas encore arrêté.",
+        takeaway:
+          "Tant que l'enveloppe n'est pas votée, c'est une intention : les opérateurs de recharge vont surtout se positionner.",
+        oneliner: "Le montant n'est pas encore arrêté.",
+        stage: "announced",
+        stage_note: "proposition, sans budget voté",
+        url: "https://example.com/bruxelles-bornes-rapides",
+        source: "Euractiv",
+        image_url: null,
+      },
+      {
+        tag: "logistique",
+        title: "Un opérateur de vélos-cargos lève 25 M€ pour cinq nouvelles villes",
+        summary:
+          "Cargoline lève 25 M€ auprès de deux fonds européens. Le service tourne déjà dans trois villes et vise cinq de plus d'ici fin 2027.",
+        takeaway:
+          "La livraison du dernier kilomètre devient un marché d'infrastructure : les villes vont devoir arbitrer l'espace des quais de livraison.",
+        stage: "production",
+        stage_note: "service en exploitation dans trois villes",
+        url: "https://example.com/cargoline-levee",
+        source: "Maddyness",
+        image_url: null,
+      },
+    ],
+    deep_dive: {
+      tag: "énergie",
+      title: "Batteries de seconde vie : filière d'avenir ou recyclage déguisé ?",
+      url: "https://example.com/batteries-seconde-vie",
+      source: "Les Echos",
+      image_url: null,
+      oneliner: "Une batterie à 70 % de sa capacité vaut-elle encore de l'argent ?",
+      stage: "prototype",
+      stage_note: "prototype financé sur deux sites pilotes",
+      parts: [
+        {
+          heading: "Le fait",
+          body: "Un consortium d'énergéticiens lance un prototype de stockage construit avec des batteries de bus usagées. Les premières unités alimenteront deux dépôts aux heures de pointe, pour prouver qu'une batterie à 70 % de sa capacité vaut encore de l'argent.",
+        },
+        {
+          heading: "Ce qui reste à prouver",
+          body: "Le coût du tri et des tests des cellules décidera de tout. Si chaque batterie doit être démontée et contrôlée à la main, l'économie disparaît.",
+        },
+      ],
+      sides: {
+        for: [
+          "Une batterie de bus garde souvent 70 % de sa capacité après dix ans.",
+          "Le stockage fixe tolère des cellules moins performantes qu'un véhicule.",
+        ],
+        against: [
+          "Le tri et le test des cellules coûtent encore cher.",
+          "Le prix des batteries neuves baisse plus vite que prévu.",
+        ],
+      },
+      takeaway:
+        "Je parie que la filière tiendra d'abord chez les exploitants de flottes, qui connaissent l'historique de chaque batterie, bien avant le marché grand public.",
+      in_short:
+        "La seconde vie des batteries est rentable seulement si leur historique est connu. Les flottes de bus ont cet avantage : c'est par elles que la filière démarrera.",
+    },
+    signal: [
+      {
+        tag: "rail",
+        title: "Le fret ferroviaire teste des locomotives à batterie sur les lignes non électrifiées",
+        summary: "Deux opérateurs lancent un essai de six mois sur des lignes régionales. Les résultats décideront d'une commande plus large.",
+        stage: "prototype",
+        url: "https://example.com/fret-batterie",
+        source: "Rail Journal",
+        image_url: null,
+      },
+      {
+        tag: "réglementation",
+        title: "Les zones à faibles émissions se durcissent dans quatre métropoles",
+        summary: "Les véhicules les plus anciens seront interdits dès janvier. Les artisans obtiennent un délai d'un an.",
+        oneliner: "Les véhicules les plus anciens seront interdits dès janvier.",
+        stage: "announced",
+        url: "https://example.com/zfe-durcissement",
+        source: "Le Monde",
+        image_url: null,
+      },
+      {
+        tag: "données",
+        title: "Un éditeur ouvre les données de fréquentation de ses réseaux",
+        summary: "Les données anonymisées de dix réseaux de bus deviennent accessibles aux chercheurs et aux start-up.",
+        url: "https://example.com/donnees-frequentation",
+        source: "Mobilités Magazine",
+        image_url: null,
+      },
+    ],
+    number: {
+      value: "60",
+      label: "bus électriques commandés par la métropole lilloise",
+      context: "C'est environ un dixième de son parc actuel. La commande est étalée sur trois ans.",
+      url: "https://example.com/lille-bus-electriques",
+      source: "La Voix du Nord",
+    },
+    flows: [
+      {
+        buyer: "Métropole de Lille",
+        buyer_role: "réseau de transport public",
+        nature: "bus électriques et maintenance",
+        amount: "48 M€",
+        amount_verified: true,
+        stage: "contract",
+        suppliers: [
+          { name: "Voltabus", role: "les véhicules" },
+          { name: "Cellia", role: "la maintenance des batteries" },
+        ],
+        url: "https://example.com/lille-bus-electriques",
+        source: "La Voix du Nord",
+      },
+      {
+        buyer: "Commission européenne",
+        buyer_role: "appel à projets au printemps",
+        nature: "un réseau de bornes rapides",
+        stage: "announced",
+        suppliers: [{ name: "Opérateurs de recharge", role: "candidats à l'appel à projets" }],
+        url: "https://example.com/bruxelles-bornes-rapides",
+        source: "Euractiv",
+      },
+      {
+        buyer: "Deux fonds européens",
+        buyer_role: "capital-risque",
+        nature: "une levée de fonds",
+        amount: "25 M€",
+        amount_verified: true,
+        stage: "production",
+        suppliers: [{ name: "Cargoline", role: "vélos-cargos en libre-service" }],
+        compare: [
+          { label: "La levée de Cargoline", value: "25 M€", verified: true },
+          { label: "Le marché des 60 bus de Lille", value: "48 M€", verified: false },
+        ],
+        url: "https://example.com/cargoline-levee",
+        source: "Maddyness",
+      },
+    ],
+    pick: {
+      title: "Le baromètre annuel de la mobilité électrique",
+      kind: "rapport",
+      why: "Une synthèse claire des immatriculations, des bornes installées et des commandes publiques, utile pour situer chaque annonce de la semaine.",
+      url: "https://example.com/barometre-mobilite",
+      source: "Observatoire de la mobilité",
+    },
+    outro: "Piste à creuser : la maintenance prédictive des batteries de flottes, vendue au kilomètre plutôt qu'à la licence.",
+  };
+}
+
+function briefPoolEn(): BriefPool {
+  return {
+    subject: "Electric buses: cities move from pilots to orders",
+    preheader: "Also: Brussels wants fast chargers everywhere, and cargo bikes raise €25m.",
+    intro:
+      "This week, one metro area ordered more electric buses than its whole region did last year. A sign the market is leaving the pilot phase: for anyone selling software to operators, the window opens now, not in three years.",
+    radar: [
+      {
+        tag: "public transport",
+        title: "Lille orders 60 electric buses, battery maintenance included",
+        summary:
+          "The metro area awarded a contract for 60 electric buses delivered by 2028. It includes eight years of battery maintenance, a first for a network this size.",
+        takeaway: "Maintenance weighs almost as much as the vehicles: that is where monitoring software vendors make their margin.",
+        oneliner: "It includes eight years of battery maintenance, a first for a network this size.",
+        stage: "contract",
+        stage_note: "contract awarded, first deliveries in 2027",
+        url: "https://example.com/lille-electric-buses",
+        source: "La Voix du Nord",
+        image_url: null,
+      },
+      {
+        tag: "charging",
+        title: "Brussels wants a fast charger every 60 km on major roads",
+        summary: "The Commission proposes to fund a fast-charging grid, with a call for projects in spring. The amount is not set yet.",
+        takeaway: "Until the budget is voted, this is an intention: charging operators will mostly position themselves.",
+        stage: "announced",
+        stage_note: "proposal, no budget voted",
+        url: "https://example.com/brussels-fast-chargers",
+        source: "Euractiv",
+        image_url: null,
+      },
+      {
+        tag: "logistics",
+        title: "A cargo bike operator raises €25m to reach five new cities",
+        summary: "Cargoline raises €25m from two European funds. The service already runs in three cities and targets five more by end of 2027.",
+        takeaway: "Last-mile delivery is turning into an infrastructure market: cities will have to arbitrate loading space.",
+        stage: "production",
+        stage_note: "service live in three cities",
+        url: "https://example.com/cargoline-raise",
+        source: "Sifted",
+        image_url: null,
+      },
+    ],
+    deep_dive: {
+      tag: "energy",
+      title: "Second-life batteries: a real industry or recycling in disguise?",
+      url: "https://example.com/second-life-batteries",
+      source: "Financial Times",
+      image_url: null,
+      stage: "prototype",
+      stage_note: "funded prototype on two pilot sites",
+      parts: [
+        {
+          heading: "The fact",
+          body: "A group of utilities launches a storage prototype built from used bus batteries. The first units will power two depots at peak hours, to prove a battery at 70% capacity is still worth money.",
+        },
+        {
+          heading: "What remains to prove",
+          body: "The cost of sorting and testing cells will decide everything. If each battery has to be dismantled and checked by hand, the economics vanish.",
+        },
+      ],
+      sides: {
+        for: ["A bus battery often keeps 70% of its capacity after ten years.", "Stationary storage tolerates weaker cells than a vehicle does."],
+        against: ["Sorting and testing cells is still expensive.", "New battery prices are falling faster than expected."],
+      },
+      takeaway:
+        "My bet: the industry will first hold up with fleet operators, who know each battery's history, well before the consumer market.",
+      in_short:
+        "Second-life batteries pay off only when their history is known. Bus fleets have that edge: that is where the industry will start.",
+    },
+    signal: [
+      {
+        tag: "rail",
+        title: "Rail freight tests battery locomotives on non-electrified lines",
+        summary: "Two operators start a six-month trial on regional lines. Results will decide a larger order.",
+        stage: "prototype",
+        url: "https://example.com/battery-freight",
+        source: "Rail Journal",
+        image_url: null,
+      },
+      {
+        tag: "regulation",
+        title: "Low-emission zones tighten in four metro areas",
+        summary: "The oldest vehicles will be banned from January. Tradespeople get a one-year delay.",
+        stage: "announced",
+        url: "https://example.com/lez-tightening",
+        source: "Le Monde",
+        image_url: null,
+      },
+      {
+        tag: "data",
+        title: "A software vendor opens ridership data from its networks",
+        summary: "Anonymised data from ten bus networks becomes available to researchers and startups.",
+        url: "https://example.com/ridership-data",
+        source: "Mobility Magazine",
+        image_url: null,
+      },
+    ],
+    number: {
+      value: "60",
+      label: "electric buses ordered by the Lille metro area",
+      context: "That is about a tenth of its current fleet. The order is spread over three years.",
+      url: "https://example.com/lille-electric-buses",
+      source: "La Voix du Nord",
+    },
+    flows: [
+      {
+        buyer: "Lille metro area",
+        buyer_role: "public transport network",
+        nature: "electric buses and maintenance",
+        amount: "€48m",
+        amount_verified: true,
+        stage: "contract",
+        suppliers: [
+          { name: "Voltabus", role: "the vehicles" },
+          { name: "Cellia", role: "battery maintenance" },
+        ],
+        url: "https://example.com/lille-electric-buses",
+        source: "La Voix du Nord",
+      },
+      {
+        buyer: "European Commission",
+        buyer_role: "call for projects in spring",
+        nature: "a fast-charging grid",
+        stage: "announced",
+        suppliers: [{ name: "Charging operators", role: "bidders in the call" }],
+        url: "https://example.com/brussels-fast-chargers",
+        source: "Euractiv",
+      },
+      {
+        buyer: "Two European funds",
+        buyer_role: "venture capital",
+        nature: "a funding round",
+        amount: "€25m",
+        amount_verified: true,
+        stage: "production",
+        suppliers: [{ name: "Cargoline", role: "shared cargo bikes" }],
+        compare: [
+          { label: "Cargoline's round", value: "€25m", verified: true },
+          { label: "Lille's 60-bus contract", value: "€48m", verified: false },
+        ],
+        url: "https://example.com/cargoline-raise",
+        source: "Sifted",
+      },
+    ],
+    pick: {
+      title: "The annual electric mobility barometer",
+      kind: "report",
+      why: "A clear summary of registrations, chargers installed and public orders, useful to place each announcement of the week.",
+      url: "https://example.com/mobility-barometer",
+      source: "Mobility Observatory",
+    },
+    outro: "Worth digging: predictive battery maintenance for fleets, sold per kilometre rather than per licence.",
+  };
+}
+
+/**
+ * Édition d'exemple du template brief. `withFlows: false` retire la carte des
+ * flux, pour vérifier le rendu d'une semaine sans mouvement d'argent.
+ */
+export function sampleBriefEdition(language: Language, sections: SectionId[], opts: { withFlows?: boolean } = {}): Edition {
+  const pool = language === "fr" ? briefPoolFr() : briefPoolEn();
+  const edition = sampleFromPool(pool, sections);
+  if (sections.includes("flows") && opts.withFlows !== false) edition.flows = pool.flows;
   return edition;
 }
 
